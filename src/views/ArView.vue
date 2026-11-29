@@ -75,6 +75,22 @@
     :visible="perfStats.visible.value"
     @toggle="perfStats.toggle"
   />
+
+  <p v-if="started" class="pose-status" role="status">
+    {{ sessionTrace.pose }} · {{ sessionTrace.stream }}
+  </p>
+
+  <CollabSessionPanel
+    :joined="sessionJoined"
+    :session-id="sessionCode"
+    :role="sessionRole"
+    :version="sessionVersion"
+    :participant-count="sessionParticipants"
+    :error="sessionError"
+    @create="onCreateSession"
+    @join="onJoinSession"
+    @leave="onLeaveSession"
+  />
 </template>
 
 <script setup lang="ts">
@@ -88,12 +104,14 @@ import { useAudioUnlock } from '@/composables/useAudioUnlock'
 import { usePerformanceStats } from '@/composables/usePerformanceStats'
 import { useOrientation } from '@/composables/useOrientation'
 import PerformanceStatsPanel from '@/components/PerformanceStatsPanel.vue'
+import CollabSessionPanel from '@/components/CollabSessionPanel.vue'
+import { useCollabSession } from '@/composables/useCollabSession'
 
 const container = ref<HTMLDivElement | null>(null)
 const started = ref(false)
 const error = ref('')
 
-const { loading: arLoading, startArScene, resize: resizeArScene } = useArScene()
+const { loading: arLoading, sessionTrace, startArScene, resize: resizeArScene } = useArScene()
 const { orientation, isLandscape } = useOrientation()
 
 // При смене ориентации — пересчитать размеры MindAR, рендерера и камеры
@@ -123,6 +141,44 @@ const { manualRotationY, attach: attachRotation, init: initRotation } = useModel
 )
 
 const perfStats = usePerformanceStats()
+
+const {
+  sessionId: sessionCode,
+  role: sessionRole,
+  version: sessionVersion,
+  participantCount: sessionParticipants,
+  error: sessionError,
+  joined: sessionJoined,
+  create: createSessionRoom,
+  join: joinSessionRoom,
+  leave: leaveSessionRoom,
+} = useCollabSession({
+  getMarkerCount: () => manualRotationY.length,
+  getYaw: (index) => manualRotationY[index] ?? 0,
+  setYaw: (index, yaw) => {
+    manualRotationY[index] = yaw
+  },
+})
+
+async function onCreateSession() {
+  try {
+    await createSessionRoom()
+  } catch (e) {
+    sessionError.value = getErrorMessage(e)
+  }
+}
+
+async function onJoinSession(code: string) {
+  try {
+    await joinSessionRoom(code)
+  } catch (e) {
+    sessionError.value = getErrorMessage(e)
+  }
+}
+
+function onLeaveSession() {
+  void leaveSessionRoom()
+}
 
 function getErrorMessage(e: unknown): string {
   if (isAxiosError(e) && (e.code === 'ERR_NETWORK' || e.message === 'Network Error')) {
@@ -184,6 +240,21 @@ const start = async () => {
 }
 .ar--active {
   pointer-events: auto;
+}
+
+.pose-status {
+  position: fixed;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 120;
+  max-width: min(28rem, calc(100vw - 1.5rem));
+  margin: 0;
+  padding: 0.55rem 0.7rem;
+  border-radius: 0.75rem;
+  background: rgba(16, 20, 22, 0.82);
+  color: #f4f7f8;
+  font-size: 0.78rem;
+  line-height: 1.35;
 }
 
 .start {
